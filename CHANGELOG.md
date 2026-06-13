@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [0.0.2-SNAPSHOT] - 2026-06-13
+
+### Added
+- `Wallet` model with balance, currency, and owner fields
+- `Transaction` model representing wallet operations
+- `OperationType` enum for categorising transaction types
+
+## [0.0.1-SNAPSHOT] - 2026-06-09
+
+### Added
+- Initial project setup with Spring Boot 4.0.6
+- Docker Compose configuration
+- Maven wrapper
