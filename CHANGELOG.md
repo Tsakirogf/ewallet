@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.4-SNAPSHOT] - 2026-06-14
+
+### Added
+- Flyway migration `V1` — creates `wallets` and `transactions` tables with constraints (`CHECK`, `UNIQUE`, `FK`) and index on `transactions.user_id`
+- `WalletRepository` with `findByIdForUpdate` (`PESSIMISTIC_WRITE`) for safe balance mutations
+- `TransactionRepository` with `findByIdempotencyKey` for idempotency lookups
+
 ## [0.0.3-SNAPSHOT] - 2026-06-14
 
 ### Added
