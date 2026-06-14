@@ -58,7 +58,7 @@ class WalletServiceTest {
     @Test
     void createWallet_succeeds() {
         when(walletRepository.existsById(USER_ID)).thenReturn(false);
-        when(walletRepository.save(any(Wallet.class))).thenAnswer(i -> i.getArgument(0));
+        when(walletRepository.saveAndFlush(any(Wallet.class))).thenAnswer(i -> i.getArgument(0));
 
         WalletResponse response = walletService.createWallet(USER_ID);
 
@@ -73,7 +73,7 @@ class WalletServiceTest {
         assertThatThrownBy(() -> walletService.createWallet(USER_ID))
                 .isInstanceOf(WalletAlreadyExistsException.class);
 
-        verify(walletRepository, never()).save(any());
+        verify(walletRepository, never()).saveAndFlush(any());
     }
 
     // ── getWallet ─────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ class WalletServiceTest {
 
     @Test
     void deposit_creditsBalance() {
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
         when(walletRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(transactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -114,7 +114,7 @@ class WalletServiceTest {
 
     @Test
     void deposit_responseHasCorrectFields() {
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
         when(walletRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(transactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -132,7 +132,7 @@ class WalletServiceTest {
     void deposit_replay_returnsSameResultWithoutReExecuting() {
         String hash = computeHash(USER_ID, OperationType.DEPOSIT, AMOUNT);
         Transaction existing = buildTx(USER_ID, OperationType.DEPOSIT, AMOUNT, BALANCE.add(AMOUNT), KEY, hash);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, KEY)).thenReturn(Optional.of(existing));
 
         TransactionResponse response = walletService.deposit(USER_ID, new DepositRequest(AMOUNT), KEY);
 
@@ -146,7 +146,7 @@ class WalletServiceTest {
     void deposit_conflict_throwsIdempotencyConflictException() {
         // Same key, but the stored hash won't match the computed one for this request
         Transaction existing = buildTx(USER_ID, OperationType.DEPOSIT, AMOUNT, BALANCE.add(AMOUNT), KEY, "stale-hash");
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, KEY)).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> walletService.deposit(USER_ID, new DepositRequest(AMOUNT), KEY))
                 .isInstanceOf(IdempotencyConflictException.class);
@@ -156,7 +156,7 @@ class WalletServiceTest {
 
     @Test
     void deposit_walletNotFound_throws() {
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> walletService.deposit(USER_ID, new DepositRequest(AMOUNT), KEY))
@@ -167,7 +167,7 @@ class WalletServiceTest {
 
     @Test
     void trade_debitsBalance() {
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
         when(walletRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(transactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -183,7 +183,7 @@ class WalletServiceTest {
     void trade_exactBalance_succeeds() {
         // boundary: trade amount equals balance exactly — must succeed, leaving zero
         wallet.setBalance(AMOUNT);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
         when(walletRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(transactionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -199,7 +199,7 @@ class WalletServiceTest {
     void trade_oneSmallestUnitOverBalance_throwsInsufficientFunds() {
         // boundary: one DECIMAL(19,4) unit above balance must be rejected
         BigDecimal overBalance = BALANCE.add(new BigDecimal("0.0001"));
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
 
         assertThatThrownBy(() -> walletService.trade(USER_ID, new TradeRequest(overBalance), KEY))
@@ -212,7 +212,7 @@ class WalletServiceTest {
     @Test
     void trade_insufficientFunds_doesNotPersistAnything() {
         BigDecimal tooMuch = BALANCE.multiply(new BigDecimal("2"));
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
 
         assertThatThrownBy(() -> walletService.trade(USER_ID, new TradeRequest(tooMuch), KEY))
@@ -226,7 +226,7 @@ class WalletServiceTest {
     void trade_replay_returnsSameResultWithoutReExecuting() {
         String hash = computeHash(USER_ID, OperationType.TRADE, AMOUNT);
         Transaction existing = buildTx(USER_ID, OperationType.TRADE, AMOUNT, BALANCE.subtract(AMOUNT), KEY, hash);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.of(existing));
 
         TransactionResponse response = walletService.trade(USER_ID, new TradeRequest(AMOUNT), KEY);
 
@@ -239,7 +239,7 @@ class WalletServiceTest {
     @Test
     void trade_conflict_throwsIdempotencyConflictException() {
         Transaction existing = buildTx(USER_ID, OperationType.TRADE, AMOUNT, BALANCE.subtract(AMOUNT), KEY, "stale-hash");
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> walletService.trade(USER_ID, new TradeRequest(AMOUNT), KEY))
                 .isInstanceOf(IdempotencyConflictException.class);
@@ -249,39 +249,14 @@ class WalletServiceTest {
 
     @Test
     void trade_walletNotFound_throws() {
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> walletService.trade(USER_ID, new TradeRequest(AMOUNT), KEY))
                 .isInstanceOf(WalletNotFoundException.class);
     }
 
-    // ── hash sensitivity ─────────────────────────────────────────────────────
-
-    @Test
-    void deposit_crossUserSameKey_treatedAsConflict() {
-        // Hash includes userId — user-B cannot accidentally replay user-A's key
-        String otherUserId = "user-xyz";
-        String hashForOtherUser = computeHash(otherUserId, OperationType.DEPOSIT, AMOUNT);
-        Transaction existing = buildTx(otherUserId, OperationType.DEPOSIT, AMOUNT, AMOUNT, KEY, hashForOtherUser);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
-
-        // USER_ID's hash differs from otherUserId's hash → conflict
-        assertThatThrownBy(() -> walletService.deposit(USER_ID, new DepositRequest(AMOUNT), KEY))
-                .isInstanceOf(IdempotencyConflictException.class);
-    }
-
-    @Test
-    void trade_keyOriginallyUsedForDeposit_treatedAsConflict() {
-        // Hash includes operation type — a deposit key cannot be silently replayed as a trade
-        String depositHash = computeHash(USER_ID, OperationType.DEPOSIT, AMOUNT);
-        Transaction existing = buildTx(USER_ID, OperationType.DEPOSIT, AMOUNT, BALANCE.add(AMOUNT), KEY, depositHash);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
-
-        // trade computes hash(USER_ID, TRADE, AMOUNT) which differs from depositHash
-        assertThatThrownBy(() -> walletService.trade(USER_ID, new TradeRequest(AMOUNT), KEY))
-                .isInstanceOf(IdempotencyConflictException.class);
-    }
+    // ── idempotency contract tests ────────────────────────────────────────────
 
     @Test
     void deposit_bigDecimalScaleDifference_treatedAsConflict() {
@@ -292,7 +267,7 @@ class WalletServiceTest {
 
         String hashWithScale = computeHash(USER_ID, OperationType.DEPOSIT, withScale);
         Transaction existing = buildTx(USER_ID, OperationType.DEPOSIT, withScale, BALANCE.add(withScale), KEY, hashWithScale);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, KEY)).thenReturn(Optional.of(existing));
 
         // replay with "100" (no scale) produces a different hash
         assertThatThrownBy(() -> walletService.deposit(USER_ID, new DepositRequest(withoutScale), KEY))
@@ -302,7 +277,7 @@ class WalletServiceTest {
     @Test
     void trade_zeroBalance_throwsInsufficientFunds() {
         wallet.setBalance(BigDecimal.ZERO);
-        when(transactionRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.TRADE, KEY)).thenReturn(Optional.empty());
         when(walletRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
 
         assertThatThrownBy(() -> walletService.trade(USER_ID, new TradeRequest(new BigDecimal("0.0001")), KEY))

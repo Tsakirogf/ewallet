@@ -367,8 +367,10 @@ R7 History Tail Balance Matches Current Balance
     Trade      ${uid}    ${300.0}    ${t1}
     ${history}=    Get Transactions    ${uid}
     ${wallet}=     Get Wallet    ${uid}
+    ${all_tx}=     Set Variable    ${history.json()}
+    ${last_tx}=    Get From List    ${all_tx}    -1
     Should Be Equal As Numbers
-    ...    ${history.json()}[-1][balanceAfter]
+    ...    ${last_tx}[balanceAfter]
     ...    ${wallet.json()}[balance]
 
 R7 Rejected Operations Do Not Appear In History

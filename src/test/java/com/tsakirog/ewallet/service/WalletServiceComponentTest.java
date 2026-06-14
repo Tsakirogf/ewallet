@@ -7,6 +7,7 @@ import com.tsakirog.ewallet.dto.TransactionResponse;
 import com.tsakirog.ewallet.exception.IdempotencyConflictException;
 import com.tsakirog.ewallet.exception.InsufficientFundsException;
 import com.tsakirog.ewallet.exception.WalletAlreadyExistsException;
+import com.tsakirog.ewallet.model.OperationType;
 import com.tsakirog.ewallet.repository.TransactionRepository;
 import com.tsakirog.ewallet.repository.WalletRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,7 +84,7 @@ class WalletServiceComponentTest {
 
         TransactionResponse tx = walletService.deposit(USER_ID, new DepositRequest(AMOUNT), "dep-1");
 
-        assertThat(transactionRepository.findByIdempotencyKey("dep-1")).isPresent();
+        assertThat(transactionRepository.findByUserIdAndTypeAndIdempotencyKey(USER_ID, OperationType.DEPOSIT, "dep-1")).isPresent();
         assertThat(tx.balanceAfter()).isEqualByComparingTo(AMOUNT);
         assertThat(tx.amount()).isEqualByComparingTo(AMOUNT);
     }
@@ -191,21 +192,20 @@ class WalletServiceComponentTest {
     // ── cross-cutting corner cases ────────────────────────────────────────────
 
     @Test
-    void crossUser_sameIdempotencyKey_treatedAsConflict() {
-        // idempotency_key is globally unique (not per-user); hash includes userId
-        // so user-B reusing user-A's key gets a conflict, not a replay
+    void crossUser_sameIdempotencyKey_isIndependent() {
+        // Idempotency is scoped per (userId, type, key) — the same key used by two different
+        // users is entirely independent: both operations succeed and each wallet is credited once.
         String userA = "user-a";
         String userB = "user-b";
         walletService.createWallet(userA);
         walletService.createWallet(userB);
-        walletService.deposit(userA, new DepositRequest(AMOUNT), "shared-key");
 
-        assertThatThrownBy(() ->
-                walletService.deposit(userB, new DepositRequest(AMOUNT), "shared-key"))
-                .isInstanceOf(IdempotencyConflictException.class);
+        walletService.deposit(userA, new DepositRequest(AMOUNT), "shared-key");
+        walletService.deposit(userB, new DepositRequest(AMOUNT), "shared-key");
 
         assertThat(walletService.getWallet(userA).balance()).isEqualByComparingTo(AMOUNT);
-        assertThat(walletService.getWallet(userB).balance()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(walletService.getWallet(userB).balance()).isEqualByComparingTo(AMOUNT);
+        assertThat(transactionRepository.count()).isEqualTo(2);
     }
 
     @Test
@@ -264,17 +264,16 @@ class WalletServiceComponentTest {
     }
 
     @Test
-    void deposit_keyReusedForTradeOperation_treatedAsConflict() {
-        // Operation type is baked into the hash — a deposit key cannot be silently replayed as a trade
+    void deposit_keyReusedForTradeOperation_treatedAsIndependentOperation() {
+        // Idempotency is scoped per (userId, type, key) — the same key used for DEPOSIT
+        // and then TRADE are independent operations. Both succeed; the deposit credits and
+        // the trade debits the same amount, leaving balance at zero.
         walletService.createWallet(USER_ID);
         walletService.deposit(USER_ID, new DepositRequest(AMOUNT), "op-1");
+        walletService.trade(USER_ID, new TradeRequest(AMOUNT), "op-1");
 
-        assertThatThrownBy(() ->
-                walletService.trade(USER_ID, new TradeRequest(AMOUNT), "op-1"))
-                .isInstanceOf(IdempotencyConflictException.class);
-
-        assertThat(walletService.getWallet(USER_ID).balance()).isEqualByComparingTo(AMOUNT);
-        assertThat(transactionRepository.count()).isEqualTo(1);
+        assertThat(walletService.getWallet(USER_ID).balance()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(transactionRepository.count()).isEqualTo(2);
     }
 
     // ── concurrency ───────────────────────────────────────────────────────────

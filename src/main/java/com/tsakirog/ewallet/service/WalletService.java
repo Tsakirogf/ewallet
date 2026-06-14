@@ -14,6 +14,7 @@ import com.tsakirog.ewallet.model.Wallet;
 import com.tsakirog.ewallet.repository.TransactionRepository;
 import com.tsakirog.ewallet.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +37,12 @@ public class WalletService {
         if (walletRepository.existsById(userId)) {
             throw new WalletAlreadyExistsException(userId);
         }
-        return WalletResponse.from(walletRepository.save(new Wallet(userId)));
+        try {
+            return WalletResponse.from(walletRepository.saveAndFlush(new Wallet(userId)));
+        } catch (DataIntegrityViolationException e) {
+            // Concurrent creation: another thread inserted the same userId between our existsById check and INSERT
+            throw new WalletAlreadyExistsException(userId);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -47,7 +53,7 @@ public class WalletService {
     @Transactional(readOnly = true)
     public List<TransactionResponse> getTransactions(String userId) {
         findWallet(userId); // 404 if wallet does not exist
-        return transactionRepository.findByUserIdOrderByCreatedAtAsc(userId)
+        return transactionRepository.findByUserIdOrderByCreatedAtAscSeqAsc(userId)
                 .stream()
                 .map(TransactionResponse::from)
                 .toList();
@@ -57,14 +63,20 @@ public class WalletService {
     public TransactionResponse deposit(String userId, DepositRequest request, String idempotencyKey) {
         String requestHash = hash(userId, OperationType.DEPOSIT, request.amount());
 
-        var existing = transactionRepository.findByIdempotencyKey(idempotencyKey);
+        var existing = transactionRepository.findByUserIdAndTypeAndIdempotencyKey(userId, OperationType.DEPOSIT, idempotencyKey);
         if (existing.isPresent()) {
             return replayOrConflict(existing.get(), requestHash, idempotencyKey);
         }
 
         Wallet wallet = findWalletForUpdate(userId);
-        wallet.setBalance(wallet.getBalance().add(request.amount()));
 
+        // Re-check under lock: a concurrent thread may have committed between our pre-check and acquiring the lock
+        existing = transactionRepository.findByUserIdAndTypeAndIdempotencyKey(userId, OperationType.DEPOSIT, idempotencyKey);
+        if (existing.isPresent()) {
+            return replayOrConflict(existing.get(), requestHash, idempotencyKey);
+        }
+
+        wallet.setBalance(wallet.getBalance().add(request.amount()));
         return TransactionResponse.from(recordTransaction(wallet, OperationType.DEPOSIT, request.amount(), idempotencyKey, requestHash));
     }
 
@@ -72,17 +84,23 @@ public class WalletService {
     public TransactionResponse trade(String userId, TradeRequest request, String idempotencyKey) {
         String requestHash = hash(userId, OperationType.TRADE, request.amount());
 
-        var existing = transactionRepository.findByIdempotencyKey(idempotencyKey);
+        var existing = transactionRepository.findByUserIdAndTypeAndIdempotencyKey(userId, OperationType.TRADE, idempotencyKey);
         if (existing.isPresent()) {
             return replayOrConflict(existing.get(), requestHash, idempotencyKey);
         }
 
         Wallet wallet = findWalletForUpdate(userId);
+
+        // Re-check under lock: a concurrent thread may have committed between our pre-check and acquiring the lock
+        existing = transactionRepository.findByUserIdAndTypeAndIdempotencyKey(userId, OperationType.TRADE, idempotencyKey);
+        if (existing.isPresent()) {
+            return replayOrConflict(existing.get(), requestHash, idempotencyKey);
+        }
+
         if (wallet.getBalance().compareTo(request.amount()) < 0) {
             throw new InsufficientFundsException(userId);
         }
         wallet.setBalance(wallet.getBalance().subtract(request.amount()));
-
         return TransactionResponse.from(recordTransaction(wallet, OperationType.TRADE, request.amount(), idempotencyKey, requestHash));
     }
 

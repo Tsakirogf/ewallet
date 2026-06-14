@@ -20,6 +20,9 @@ public class Transaction {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Column(name = "seq", insertable = false, updatable = false)
+    private Long seq;
+
     @Column(name = "user_id", nullable = false)
     private String userId;
 
@@ -33,8 +36,7 @@ public class Transaction {
     @Column(name = "balance_after", nullable = false, precision = 19, scale = 4)
     private BigDecimal balanceAfter;
 
-    // UNIQUE constraint enforces exactly-once: DB rejects duplicate inserts, app replays stored result
-    @Column(name = "idempotency_key", nullable = false, unique = true)
+    @Column(name = "idempotency_key", nullable = false)
     private String idempotencyKey;
 
     // SHA-256 of the request body; detects same-key + different-payload (→ 409)

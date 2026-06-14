@@ -181,7 +181,8 @@ History BalanceAfter Chain Matches Current Balance
     Trade      ${uid}    ${75.0}     ${t2}
     ${history}=    Get Transactions    ${uid}
     ${wallet}=     Get Wallet    ${uid}
-    ${last_tx}=    Set Variable    ${history.json()}[-1]
+    ${all_tx}=     Set Variable    ${history.json()}
+    ${last_tx}=    Get From List    ${all_tx}    -1
     Should Be Equal As Numbers
     ...    ${last_tx}[balanceAfter]
     ...    ${wallet.json()}[balance]
