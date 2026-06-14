@@ -2,6 +2,47 @@
 
 A Spring Boot service that manages user wallets and financial transactions with idempotency guarantees.
 
+## Quick Start
+
+**Run the app** — requires Docker
+
+```bash
+docker compose up
+```
+
+API at `http://localhost:8080` · credentials `user` / `changeme`
+
+---
+
+**Run the JVM tests** — requires Java 21 + Docker (Testcontainers handles the DB)
+
+```bash
+./mvnw test
+```
+
+---
+
+**Run Robot Framework acceptance tests** — requires Docker
+
+```bash
+docker compose --profile test up --abort-on-container-exit --exit-code-from robot
+```
+
+Starts the full stack, runs all suites, exits with Robot's exit code. Report at `robot/results/report.html`.
+
+**Against an already-running app:**
+
+```bash
+# one-time setup
+python3 -m venv robot/.venv
+robot/.venv/bin/pip install -r robot/requirements.txt
+
+# run
+robot/.venv/bin/robot --outputdir robot/results robot/tests/
+```
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -15,13 +56,37 @@ A Spring Boot service that manages user wallets and financial transactions with 
 
 ## Getting Started
 
-**Prerequisites:** Java 21, Docker
+**Prerequisites:** Docker
+
+### Run the app
 
 ```bash
-./mvnw spring-boot:run
+docker compose up
 ```
 
-Docker Compose starts PostgreSQL automatically via the `spring-boot-docker-compose` integration.
+Starts PostgreSQL and the Spring Boot app. The app is available at `http://localhost:8080` once healthy.
+
+### Run the Robot Framework acceptance tests
+
+```bash
+docker compose --profile test up --abort-on-container-exit --exit-code-from robot
+```
+
+Starts PostgreSQL → waits until healthy → starts the app → waits until healthy → runs all Robot Framework suites. Exit code mirrors the Robot result (0 = all passed). HTML report is written to `robot/results/report.html`.
+
+### Run tests against an already-running app
+
+```bash
+robot --outputdir robot/results robot/tests/
+```
+
+### Run the JVM test suite (unit + component + MockMvc E2E)
+
+**Prerequisites:** Java 21, Docker (for Testcontainers)
+
+```bash
+./mvnw test
+```
 
 ## Analysis
 
@@ -153,12 +218,13 @@ Migration files live under `src/main/resources/db/migration/` and run automatica
 
 ### Strategy
 
-Two test tiers, each with a distinct purpose:
+Three test tiers, each with a distinct purpose:
 
-| Tier | Annotation | Scope |
+| Tier | Technology | Scope |
 |---|---|---|
-| Unit | `@ExtendWith(MockitoExtension.class)` | Business logic only — repositories mocked |
-| Component | `@SpringBootTest` + Testcontainers | Full stack — real PostgreSQL, real Flyway schema |
+| Unit | JUnit 5 + Mockito | Business logic only — repositories mocked |
+| Component / E2E (JVM) | `@SpringBootTest` + Testcontainers | Full stack — real PostgreSQL, real Flyway schema, real HTTP via MockMvc |
+| E2E (black-box) | Robot Framework | Service running live — real HTTP, real DB, race conditions via concurrent threads |
 
 **Unit tests** (`WalletServiceTest`) run fast and prove every branch of the service logic in isolation: correct balance arithmetic, all exception paths, replay/conflict discrimination, and hash sensitivity. Mocking the repositories means these tests never touch a database and complete in milliseconds.
 
@@ -175,6 +241,48 @@ The component tests need a real PostgreSQL instance. The alternatives and why th
 ### Shared container
 
 A single `TestcontainersConfiguration` class declares the `PostgreSQLContainer` bean with `@ServiceConnection`. Spring's test context cache reuses the same container across `EwalletApplicationTests` and `WalletServiceComponentTest`, so the Docker container starts once per `mvn test` invocation.
+
+### Running the JVM tests
+
+```bash
+./mvnw test
+```
+
+### Running the Robot Framework tests
+
+**Prerequisites:** Python 3.9+, service running on `http://localhost:8080`.
+
+```bash
+# one-time setup (use a venv to avoid system-package conflicts)
+python3 -m venv robot/.venv
+robot/.venv/bin/pip install -r robot/requirements.txt
+
+# run all suites
+robot/.venv/bin/robot --outputdir robot/results robot/tests/
+
+# run a single suite
+robot/.venv/bin/robot --outputdir robot/results robot/tests/05_race_conditions.robot
+```
+
+Results (HTML report + log) land in `robot/results/`.
+
+To point at a different host:
+```bash
+robot/.venv/bin/robot --variable BASE_URL:http://staging:8080 --outputdir robot/results robot/tests/
+```
+
+### Suite layout
+
+| File | What it tests |
+|---|---|
+| `01_wallets.robot` | Create, get, duplicate, balance reflects deposits |
+| `02_deposits.robot` | Happy path, validation, 404, idempotency replay/conflict, user-scoped keys |
+| `03_trades.robot` | Happy path, insufficient funds, empty wallet, replay, key not consumed on 422 |
+| `04_security.robot` | Unauthenticated, wrong password/username, valid credentials |
+| `05_race_conditions.robot` | Concurrent deposits (same key / unique keys), concurrent trades partial fulfillment, concurrent wallet creation (same/different users), mixed accounting, balance never negative under maximum concurrency |
+| `06_user_journey.robot` | End-to-end business flows: onboarding, trading session, top-up recovery, multi-user isolation, client retry resilience |
+| `07_balance_integrity.robot` | Balance invariants: Σdeposits − Σtrades = balance, fractional precision, sequential drain, running balance per trade response, large deposit + many small trades |
+| `08_idempotency_contracts.robot` | Idempotency as acceptance criteria: replay returns same record, different keys are independent, payload conflict returns 409, user-scoped keys, operation-type scope, multiple replays |
 
 ### Notable corner cases covered
 
