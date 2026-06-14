@@ -48,3 +48,8 @@ Trade
     ${resp}=    POST On Session    ewallet    /wallets/${user_id}/trade
     ...    json=${body}    headers=${headers}    expected_status=any
     RETURN    ${resp}
+
+Get Transactions
+    [Arguments]    ${user_id}
+    ${resp}=    GET On Session    ewallet    /wallets/${user_id}/transactions    expected_status=any
+    RETURN    ${resp}

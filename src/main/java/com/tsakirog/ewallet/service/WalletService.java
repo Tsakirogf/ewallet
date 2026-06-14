@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -41,6 +42,15 @@ public class WalletService {
     @Transactional(readOnly = true)
     public WalletResponse getWallet(String userId) {
         return WalletResponse.from(findWallet(userId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> getTransactions(String userId) {
+        findWallet(userId); // 404 if wallet does not exist
+        return transactionRepository.findByUserIdOrderByCreatedAtAsc(userId)
+                .stream()
+                .map(TransactionResponse::from)
+                .toList();
     }
 
     @Transactional

@@ -11,6 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/wallets")
 @RequiredArgsConstructor
@@ -44,5 +46,10 @@ public class WalletController {
             @RequestBody @Valid TradeRequest request,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         return ResponseEntity.ok(walletService.trade(userId, request, idempotencyKey));
+    }
+
+    @GetMapping("/{userId}/transactions")
+    public ResponseEntity<List<TransactionResponse>> getTransactions(@PathVariable String userId) {
+        return ResponseEntity.ok(walletService.getTransactions(userId));
     }
 }
