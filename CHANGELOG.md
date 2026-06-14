@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.5-SNAPSHOT] - 2026-06-14
+
+### Added
+- `WalletService` with `createWallet`, `getWallet`, `deposit`, and `trade` operations
+- Idempotency check before acquiring row lock — replays stored result on key match, throws 409 on payload mismatch
+- `PESSIMISTIC_WRITE` lock on wallet for all balance mutations to prevent concurrent race conditions
+- Domain exceptions: `WalletNotFoundException`, `WalletAlreadyExistsException`, `InsufficientFundsException`, `IdempotencyConflictException`
+
 ## [0.0.4-SNAPSHOT] - 2026-06-14
 
 ### Added

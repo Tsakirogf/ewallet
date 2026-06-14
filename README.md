@@ -50,6 +50,21 @@ A trading platform needs a reliable wallet service to track user balances and re
 
 **Trade-off:** keeping `Transaction` outside the `Wallet` aggregate (no `@OneToMany` collection) avoids loading the full history every time a balance is read, which would be prohibitive at scale.
 
+#### Pessimistic locking on balance mutations
+
+All operations that mutate the wallet balance acquire a `PESSIMISTIC_WRITE` lock (`SELECT ... FOR UPDATE`) before reading the balance. Without it, two concurrent requests on the same wallet would both read the same balance, compute independent new values, and the last write would win — silently discarding the other operation:
+
+```
+Thread A (deposit +100):  read balance=500
+Thread B (trade   -200):  read balance=500
+Thread A:                 write balance=600
+Thread B:                 write balance=300  ← deposit never happened
+```
+
+The lock forces Thread B to block until Thread A commits, serialising access to the same wallet row.
+
+**Why not optimistic locking (`@Version`)?** Optimistic locking detects conflicts after the fact — the second writer gets an `OptimisticLockException` at commit time and must retry. For a financial service where concurrent requests on the same wallet are expected, failing and retrying produces worse behaviour than serialising at the DB level. Pessimistic locking is the right default here.
+
 ### Constraints
 
 - Balance stored as `DECIMAL(19,4)` — avoids floating-point rounding errors for financial arithmetic
@@ -103,7 +118,7 @@ Client  →  POST /wallets/{userId}/deposit  (Idempotency-Key: <key>)
 Controller  →  Service  →  Repository
                   │
             @Transactional boundary
-            optimistic lock on Wallet.version (to be added)
+            PESSIMISTIC_WRITE lock on Wallet before mutation
 ```
 
 The service layer owns the transaction boundary. The controller maps HTTP concerns (idempotency header extraction, error mapping). Repositories are thin Spring Data interfaces.
@@ -119,3 +134,39 @@ Request and response objects are Java records. Key choices:
 ### Database Schema (managed by Flyway)
 
 Migration files live under `src/main/resources/db/migration/` and run automatically on startup.
+
+---
+
+## Testing
+
+### Strategy
+
+Two test tiers, each with a distinct purpose:
+
+| Tier | Annotation | Scope |
+|---|---|---|
+| Unit | `@ExtendWith(MockitoExtension.class)` | Business logic only — repositories mocked |
+| Component | `@SpringBootTest` + Testcontainers | Full stack — real PostgreSQL, real Flyway schema |
+
+**Unit tests** (`WalletServiceTest`) run fast and prove every branch of the service logic in isolation: correct balance arithmetic, all exception paths, replay/conflict discrimination, and hash sensitivity. Mocking the repositories means these tests never touch a database and complete in milliseconds.
+
+**Component tests** (`WalletServiceComponentTest`) prove that the unit-tested logic holds end-to-end against the same database engine and schema that production uses. They cover things that mocks cannot verify: `@Transactional` rollback on failure, Flyway-applied `CHECK` constraints, the `UNIQUE` idempotency constraint under concurrent load, and the pessimistic lock preventing lost updates.
+
+### Why Testcontainers
+
+The component tests need a real PostgreSQL instance. The alternatives and why they were rejected:
+
+- **H2 in-memory** — H2 is not PostgreSQL. It does not enforce `CHECK` constraints the same way, does not support `SELECT ... FOR UPDATE` semantics identically, and diverges on `DECIMAL` precision edge cases. A test suite that passes on H2 but fails on Postgres gives false confidence. Based on the fact that the assessment explicitly mentions "An in-memory DB (H2) is fine", not mandatory I choose Posgress to mitigate a red herring.
+- **Shared test database** — requires manual setup on every machine and CI runner, drifts from the Flyway schema over time, and introduces test-order dependencies when state leaks between runs.
+- **Testcontainers** — spins up a real `postgres:latest` container per test run, applies Flyway migrations from scratch, and tears it down cleanly. Every run starts from a known state. No external setup required beyond a running Docker daemon.
+
+### Shared container
+
+A single `TestcontainersConfiguration` class declares the `PostgreSQLContainer` bean with `@ServiceConnection`. Spring's test context cache reuses the same container across `EwalletApplicationTests` and `WalletServiceComponentTest`, so the Docker container starts once per `mvn test` invocation.
+
+### Notable corner cases covered
+
+- **Hash binds to `userId` and operation type** — a key used by user A cannot be replayed by user B, and a deposit key cannot be silently executed as a trade
+- **`BigDecimal` scale sensitivity** — `"100"` and `"100.00"` produce different hashes via `toPlainString()`; clients must send the same numeric representation on retry
+- **Failed trade does not consume the idempotency key** — a key that produced `InsufficientFundsException` remains free to retry after a top-up
+- **Concurrent trades with exactly enough balance for one** — proves the pessimistic lock serialises writes so the balance never goes negative and exactly one `InsufficientFundsException` is raised
