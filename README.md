@@ -108,6 +108,14 @@ Controller  →  Service  →  Repository
 
 The service layer owns the transaction boundary. The controller maps HTTP concerns (idempotency header extraction, error mapping). Repositories are thin Spring Data interfaces.
 
+### DTOs
+
+Request and response objects are Java records. Key choices:
+
+- `DepositRequest` / `TradeRequest` carry only `amount` (`@NotNull @Positive`); the idempotency key travels as an `Idempotency-Key` HTTP header, keeping the request body free of infrastructure concerns
+- The two request types are kept separate even though they are currently identical — deposit and trade are distinct operations and are likely to diverge
+- `TransactionResponse` and `WalletResponse` expose static `from()` factory methods that map directly from the JPA entity, keeping the mapping logic co-located with the DTO rather than spread across the service layer
+
 ### Database Schema (managed by Flyway)
 
 Migration files live under `src/main/resources/db/migration/` and run automatically on startup.

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.3-SNAPSHOT] - 2026-06-14
+
+### Added
+- `DepositRequest` and `TradeRequest` DTOs with Bean Validation (`@NotNull`, `@Positive`)
+- `TransactionResponse` and `WalletResponse` DTOs as Java records with static `from()` factory methods
+
 ## [0.0.2-SNAPSHOT] - 2026-06-13
 
 ### Added
