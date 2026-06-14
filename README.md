@@ -65,6 +65,18 @@ The lock forces Thread B to block until Thread A commits, serialising access to 
 
 **Why not optimistic locking (`@Version`)?** Optimistic locking detects conflicts after the fact — the second writer gets an `OptimisticLockException` at commit time and must retry. For a financial service where concurrent requests on the same wallet are expected, failing and retrying produces worse behaviour than serialising at the DB level. Pessimistic locking is the right default here.
 
+#### Security: HTTP Basic placeholder — no user management
+
+The service has **no user management and no real authentication**. Spring Security is configured with a single hardcoded application user (`user` / `changeme`). Every caller that knows these credentials can operate on any wallet.
+
+This is intentional for the current scope. What is deliberately out of scope:
+
+- User registration, login, or profile endpoints
+- Per-user identity tokens (JWT, OAuth2, API keys)
+- Authorisation rules that prevent user A from accessing user B's wallet
+
+In a production system this layer would be replaced by a JWT filter (or an OAuth2 resource server) that validates a bearer token and binds the authenticated subject to the `userId` path variable, so a user can only access their own wallet.
+
 ### Constraints
 
 - Balance stored as `DECIMAL(19,4)` — avoids floating-point rounding errors for financial arithmetic
