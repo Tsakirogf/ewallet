@@ -36,11 +36,10 @@ services:
     working_dir: /robot
     volumes:
       - ./robot:/robot
-    command: >
-      sh -c "pip install -r requirements.txt -q &&
-             robot --variable BASE_URL:http://app:8080
-                   --outputdir results
-                   tests/"
+    command:
+      - sh
+      - -c
+      - "pip install -r requirements.txt -q && robot --variable BASE_URL:http://app:8080 --outputdir results tests/"
     depends_on:
       app:
         condition: service_healthy
